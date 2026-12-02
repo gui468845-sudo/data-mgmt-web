@@ -28,10 +28,11 @@ export function PropertyList({
       if (!q) return true;
       const haystack = [
         property.title,
-        property.property_code,
         property.township,
         property.ward,
         property.address,
+        property.document_type,
+        property.grant_term,
         property.original_text,
         property.price_lakhs?.toString(),
       ]

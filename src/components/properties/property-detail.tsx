@@ -117,8 +117,7 @@ export function PropertyDetailView({
       const { error: deleteError } = await supabase
         .from("properties")
         .delete()
-        .eq("id", property.id)
-        .eq("user_id", user.id);
+        .eq("id", property.id);
       if (deleteError) throw new Error(deleteError.message);
 
       router.push("/properties");
@@ -133,13 +132,6 @@ export function PropertyDetailView({
     property.land_width != null || property.land_length != null
       ? `${property.land_width ?? "—"} × ${property.land_length ?? "—"} ${property.land_unit ?? "ft"}`
       : null;
-
-  const solarValue =
-    property.has_solar
-      ? `${t("yes")}${property.solar_panels != null ? ` (${property.solar_panels})` : ""}`
-      : property.has_solar === false
-        ? t("no")
-        : null;
 
   return (
     <div className="space-y-7">
@@ -249,53 +241,33 @@ export function PropertyDetailView({
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
-        <DetailSection title={t("sectionPricing")}>
-          <DetailRow label={t("labelPrice")} value={priceText} />
-          <DetailRow label={t("labelOffer")} value={offerText} />
-          <DetailRow label={t("labelStatus")} value={statusText} />
-          <DetailRow label={t("labelDealType")} value={property.deal_type} />
-        </DetailSection>
-
         <DetailSection title={t("sectionLocation")}>
-          <DetailRow label={t("labelCity")} value={property.city} />
-          <DetailRow label={t("labelArea")} value={formatLocation(property)} />
+          <DetailRow label={t("fieldTownship")} value={property.township} />
+          <DetailRow label={t("fieldWard")} value={property.ward} />
           <DetailRow label={t("labelAddress")} value={property.address} />
-          <DetailRow label={t("labelCode")} value={property.property_code} />
         </DetailSection>
 
         <DetailSection title={t("sectionBuilding")}>
-          <DetailRow label={t("labelType")} value={property.property_type} />
+          <DetailRow label={t("labelOffer")} value={offerText !== "—" ? offerText : null} />
+          <DetailRow label={t("labelStatus")} value={statusText} />
           <DetailRow
             label={t("labelStructure")}
             value={property.structure_type}
           />
           <DetailRow label={t("labelLand")} value={landValue} />
-          <DetailRow label={t("labelFloors")} value={property.floors} />
-          <DetailRow label={t("labelBedrooms")} value={property.bedrooms} />
-          <DetailRow
-            label={t("labelMasterBeds")}
-            value={property.master_bedrooms}
-          />
-          <DetailRow label={t("labelBathrooms")} value={property.bathrooms} />
           <DetailRow label={t("labelDirection")} value={property.direction} />
-          <DetailRow label={t("labelAircon")} value={property.aircon_count} />
-          <DetailRow label={t("labelSolar")} value={solarValue} />
           <DetailRow
-            label={t("labelBattery")}
-            value={property.battery_capacity}
+            label={t("labelDocumentType")}
+            value={property.document_type}
           />
-          <DetailRow
-            label={t("labelAmenities")}
-            value={(property.amenities ?? []).join(", ") || null}
-          />
+          <DetailRow label={t("labelGrantTerm")} value={property.grant_term} />
         </DetailSection>
 
-        <DetailSection title={t("sectionContact")}>
-          <DetailRow
-            label={t("labelPhone")}
-            value={phones.length > 0 ? phones.join(", ") : null}
-          />
-        </DetailSection>
+        {phones.length > 0 ? (
+          <DetailSection title={t("sectionContact")}>
+            <DetailRow label={t("labelPhone")} value={phones.join(", ")} />
+          </DetailSection>
+        ) : null}
       </div>
 
       {property.original_text ? (

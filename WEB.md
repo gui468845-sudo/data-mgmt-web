@@ -4,6 +4,8 @@ Step-by-step guide to build a **new React website** for this Flutter app.
 
 The website talks to the **same Supabase project** as the phone app. Login, insert, and view all use that database. Do not put this React app inside the Flutter project. Create it in a **new folder**.
 
+Live project folder: `d:\kzw\New folder\data-mgmt-web` (Next.js).
+
 ---
 
 ## Step 1 — Install Node.js
@@ -33,19 +35,21 @@ npm install
 npm install @supabase/supabase-js react-router-dom
 ```
 
+(If the project already exists as Next.js under `data-mgmt-web`, skip create and use `npm run dev` there.)
+
 Start it later with:
 
 ```powershell
 npm run dev
 ```
 
-The local URL is usually `http://localhost:5173`.
+The local URL is usually `http://localhost:5173` (Vite) or `http://localhost:3000` (Next.js).
 
 ---
 
 ## Step 3 — Connect React to Supabase
 
-Create `src/supabase.js`:
+Create `src/supabase.js` (or the project’s Supabase client files):
 
 ```js
 import { createClient } from '@supabase/supabase-js'
@@ -67,14 +71,46 @@ Do not copy the service role key.
 
 Then in **Authentication → URL Configuration** add:
 
-- `http://localhost:5173`
+- `http://localhost:5173` or `http://localhost:3000`
 - your live domain later
 
 ---
 
-## Step 4 — Login page
+## Step 4 — Branding (logo + background)
 
-Create `src/pages/Login.jsx`.
+Use the same brand assets as the Flutter app (`acess/images/`):
+
+| Asset | Flutter path | Web path |
+|---|---|---|
+| Logo | `mann_kanthar_logo_corrected.png` | `public/brand/logo.png` |
+| Background | `Golden Pagoda Cityscape Reflections.png` | `public/brand/background.png` |
+
+Copy them into the web project:
+
+```powershell
+New-Item -ItemType Directory -Force -Path "d:\kzw\New folder\data-mgmt-web\public\brand"
+Copy-Item "d:\kzw\New folder\Real-Estate\acess\images\mann_kanthar_logo_corrected.png" "d:\kzw\New folder\data-mgmt-web\public\brand\logo.png"
+Copy-Item "d:\kzw\New folder\Real-Estate\acess\images\Golden Pagoda Cityscape Reflections.png" "d:\kzw\New folder\data-mgmt-web\public\brand\background.png"
+```
+
+Use them like the phone app:
+
+- **Login page** — full-bleed background image + navy gradient overlay + centered logo (`MANN KANTHAR` / Real Estate)
+- **App header** — small logo next to the brand name
+- **Site chrome** — soft background image under page content (same photo)
+
+Brand colors (match Flutter `AppColors`):
+
+- Navy `#0B2D6B`
+- Gold `#D4AF37`
+- Page wash `#E6ECF5`
+- Accent blue `#1E63F0`
+
+---
+
+## Step 5 — Login page
+
+Create the login route (`/login`).
 
 Use email + password (same accounts as the phone app):
 
@@ -85,15 +121,7 @@ const { error } = await supabase.auth.signInWithPassword({
 })
 ```
 
-Optional register page:
-
-```js
-const { data, error } = await supabase.auth.signUp({
-  email,
-  password,
-  options: { data: { display_name: name } },
-})
-```
+Do **not** add a public register page. Self-signup is disabled; only Flutter admins create accounts (Profile → Create user).
 
 Keep the session:
 
@@ -116,23 +144,25 @@ If the user is not logged in, send them to `/login`. If they are logged in, send
 
 ---
 
-## Step 5 — View inserted data (property list)
+## Step 6 — View inserted data (property list)
 
 Table: `properties`
 
-RLS only returns rows for the logged-in user.
+Authenticated users share the same property list (RLS select is open to the team, same as the phone app). Do **not** filter by `user_id` when listing or opening a property.
 
 ```js
 const { data, error } = await supabase
   .from('properties')
   .select('*')
   .eq('status', 'available')
+  .order('township_id', { ascending: true })
+  .order('ward', { ascending: true })
   .order('created_at', { ascending: false })
 ```
 
 Show each row:
 
-- title (or `property_code` if title is empty)
+- title
 - township / ward
 - `price_lakhs`
 - `offer_type` (`sale` / `rent`)
@@ -182,7 +212,7 @@ await supabase.from('mandalay_wards').select('id, township_id, name_mm').eq('tow
 
 ---
 
-## Step 6 — Insert data (new property)
+## Step 7 — Insert data (new property)
 
 Create a form page `/properties/new`.
 
@@ -196,11 +226,10 @@ const { data, error } = await supabase
   .insert({
     user_id: user.id,
     title,
-    property_code,
     price_lakhs,
     price_type,      // 'negotiable' | 'exact'
     offer_type,      // 'sale' | 'rent'
-    city,
+    structure_type,  // 'RC' | 'brick' | 'wood' | 'steel' | 'other'
     township,        // Myanmar name from dropdown
     ward,
     township_id,
@@ -209,17 +238,9 @@ const { data, error } = await supabase
     land_width,
     land_length,
     land_unit: 'ft',
-    floors,
-    bedrooms,
-    master_bedrooms,
-    bathrooms,
     direction,
-    aircon_count,
-    has_solar,
-    solar_panels,
-    battery_capacity,
-    amenities,       // string array
-    deal_type,       // 'direct' | 'agent' | 'other'
+    document_type,
+    grant_term,
     status: 'available',
     original_text,
   })
@@ -229,21 +250,15 @@ const { data, error } = await supabase
 
 Suggested form fields (same as the phone app):
 
-- Title, property code, phone
-- Price (lakhs), price type, sale/rent
-- Property type, structure type, city
+- Title
+- Price (lakhs), price type, sale/rent, structure type
 - Township, ward, address
-- Land width / length, floors, bedrooms, master bedrooms, bathrooms
-- Direction, aircon, solar, amenities
-- Status, deal type, original ad text
+- Land width / length, direction
+- Document type, grant term
+- Status, original ad text
 - Photos
 
-### Save phone
-
-After the property insert:
-
-1. Insert `contacts` with `user_id`, `name`, `contact_type: 'owner'`, `phones: ['09...']`
-2. Insert `property_contacts` with `user_id`, `property_id`, `contact_id`, `role: 'owner'`
+Do **not** collect dropped columns (`property_code`, `property_type`, `city`, floors/beds/baths, solar, amenities, `deal_type`, phone on the create form).
 
 ### Save photos
 
@@ -268,42 +283,42 @@ Then open the new row: `/properties/{id}`.
 
 ---
 
-## Step 7 — Pages to build
+## Step 8 — Pages to build
 
 | Route | Screen |
 |---|---|
-| `/login` | Email + password |
-| `/register` | Create account |
+| `/login` | Email + password (logo + background) |
 | `/properties` | List + search |
 | `/properties/new` | Insert form |
 | `/properties/:id` | View detail |
 | `/properties/:id/edit` | Edit + save |
 
-Use `react-router-dom` for these routes.
+Do **not** build `/register`.
 
 ---
 
-## Step 8 — Run and test
+## Step 9 — Run and test
 
 ```powershell
 cd "d:\kzw\New folder\data-mgmt-web"
 npm run dev
 ```
 
-1. Open `http://localhost:5173`
-2. Sign in with the **same email/password** as the Android app
-3. Add a property and save
-4. You should see it on the list and on the phone app after refresh
+1. Open the local URL from the terminal
+2. Confirm login shows logo + Golden Pagoda background
+3. Sign in with the **same email/password** as the Android app
+4. Add a property and save
+5. You should see it on the list and on the phone app after refresh
 
 ---
 
-## Step 9 — Production build
+## Step 10 — Production build
 
 ```powershell
 npm run build
 ```
 
-Upload the `dist/` folder to Netlify, Cloudflare Pages, or Firebase Hosting.
+Upload the build output (`dist/` for Vite, `.next` / hosting export for Next) to Netlify, Cloudflare Pages, or Firebase Hosting.
 
 Add the live URL in Supabase **Authentication → URL Configuration**.
 
@@ -319,4 +334,4 @@ Add the live URL in Supabase **Authentication → URL Configuration**.
 | `property_media` + storage `property-media` | Photos / videos |
 | `mandalay_townships` + `mandalay_wards` | Location dropdowns |
 
-A logged-in user can only read and write **their own** rows (RLS).
+All signed-in users can **read** the shared property list. Create / edit / delete still require the matching permission flags (same as the phone app).

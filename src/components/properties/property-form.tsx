@@ -3,17 +3,17 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import {
-  parseOptionalInt,
-  parseOptionalNumber,
-  splitCsv,
-  splitPhones,
-} from "@/lib/format";
+import { parseOptionalNumber } from "@/lib/format";
 import type {
   MandalayTownship,
   MandalayWard,
   Property,
   PropertyDraft,
+} from "@/lib/types";
+import {
+  PROPERTY_DIRECTIONS,
+  PROPERTY_DOCUMENT_TYPES,
+  STRUCTURE_TYPE_OPTIONS,
 } from "@/lib/types";
 import {
   BackButton,
@@ -28,166 +28,60 @@ import { useLocale } from "@/lib/i18n";
 
 type FormState = {
   title: string;
-  property_code: string;
-  phone: string;
   price_lakhs: string;
   price_type: string;
   offer_type: string;
-  property_type: string;
   structure_type: string;
-  city: string;
   township_id: string;
   ward_id: string;
   address: string;
   land_width: string;
   land_length: string;
-  floors: string;
-  bedrooms: string;
-  master_bedrooms: string;
-  bathrooms: string;
   direction: string;
-  aircon_count: string;
-  has_solar: boolean;
-  solar_panels: string;
-  battery_capacity: string;
-  amenities: string;
+  document_type: string;
+  grant_term: string;
   status: string;
-  deal_type: string;
   original_text: string;
 };
 
 function emptyForm(): FormState {
   return {
     title: "",
-    property_code: "",
-    phone: "",
     price_lakhs: "",
     price_type: "negotiable",
     offer_type: "",
-    property_type: "",
     structure_type: "",
-    city: "Mandalay",
     township_id: "",
     ward_id: "",
     address: "",
     land_width: "",
     land_length: "",
-    floors: "",
-    bedrooms: "",
-    master_bedrooms: "",
-    bathrooms: "",
     direction: "",
-    aircon_count: "",
-    has_solar: false,
-    solar_panels: "",
-    battery_capacity: "",
-    amenities: "",
+    document_type: "",
+    grant_term: "",
     status: "available",
-    deal_type: "",
     original_text: "",
   };
 }
 
-function fromProperty(property: Property, phone: string): FormState {
+function fromProperty(property: Property): FormState {
   return {
     title: property.title ?? "",
-    property_code: property.property_code ?? "",
-    phone,
     price_lakhs: property.price_lakhs?.toString() ?? "",
     price_type: property.price_type ?? "negotiable",
     offer_type: property.offer_type ?? "",
-    property_type: property.property_type ?? "",
     structure_type: property.structure_type ?? "",
-    city: property.city ?? "Mandalay",
     township_id: property.township_id?.toString() ?? "",
     ward_id: property.ward_id?.toString() ?? "",
     address: property.address ?? "",
     land_width: property.land_width?.toString() ?? "",
     land_length: property.land_length?.toString() ?? "",
-    floors: property.floors?.toString() ?? "",
-    bedrooms: property.bedrooms?.toString() ?? "",
-    master_bedrooms: property.master_bedrooms?.toString() ?? "",
-    bathrooms: property.bathrooms?.toString() ?? "",
     direction: property.direction ?? "",
-    aircon_count: property.aircon_count?.toString() ?? "",
-    has_solar: property.has_solar ?? false,
-    solar_panels: property.solar_panels?.toString() ?? "",
-    battery_capacity: property.battery_capacity ?? "",
-    amenities: (property.amenities ?? []).join(", "),
+    document_type: property.document_type ?? "",
+    grant_term: property.grant_term ?? "",
     status: property.status || "available",
-    deal_type: property.deal_type ?? "",
     original_text: property.original_text ?? "",
   };
-}
-
-async function setPropertyPhone(
-  propertyId: string,
-  userId: string,
-  phone: string,
-) {
-  const supabase = createClient();
-  const cleaned = splitPhones(phone);
-
-  const { data: existing, error: existingError } = await supabase
-    .from("property_contacts")
-    .select("id, contact_id")
-    .eq("user_id", userId)
-    .eq("property_id", propertyId)
-    .eq("role", "owner");
-
-  if (existingError) throw new Error(existingError.message);
-
-  if (cleaned.length === 0) {
-    for (const row of existing ?? []) {
-      await supabase.from("property_contacts").delete().eq("id", row.id);
-      await supabase
-        .from("contacts")
-        .delete()
-        .eq("id", row.contact_id)
-        .eq("user_id", userId);
-    }
-    return;
-  }
-
-  if (existing && existing.length > 0) {
-    const first = existing[0];
-    const { error } = await supabase
-      .from("contacts")
-      .update({ phones: cleaned, name: cleaned[0] })
-      .eq("id", first.contact_id)
-      .eq("user_id", userId);
-    if (error) throw new Error(error.message);
-
-    for (const row of existing.slice(1)) {
-      await supabase.from("property_contacts").delete().eq("id", row.id);
-      await supabase
-        .from("contacts")
-        .delete()
-        .eq("id", row.contact_id)
-        .eq("user_id", userId);
-    }
-    return;
-  }
-
-  const { data: contact, error: contactError } = await supabase
-    .from("contacts")
-    .insert({
-      user_id: userId,
-      name: cleaned[0],
-      contact_type: "owner",
-      phones: cleaned,
-    })
-    .select("id")
-    .single();
-  if (contactError) throw new Error(contactError.message);
-
-  const { error: linkError } = await supabase.from("property_contacts").insert({
-    user_id: userId,
-    property_id: propertyId,
-    contact_id: contact.id,
-    role: "owner",
-  });
-  if (linkError) throw new Error(linkError.message);
 }
 
 async function uploadImages(propertyId: string, userId: string, files: File[]) {
@@ -197,7 +91,6 @@ async function uploadImages(propertyId: string, userId: string, files: File[]) {
   const { data: existing } = await supabase
     .from("property_media")
     .select("sort_order")
-    .eq("user_id", userId)
     .eq("property_id", propertyId)
     .order("sort_order", { ascending: false })
     .limit(1);
@@ -241,21 +134,17 @@ export function PropertyForm({
   mode,
   propertyId,
   initialProperty,
-  initialPhone = "",
   townships,
 }: {
   mode: "create" | "edit";
   propertyId?: string;
   initialProperty?: Property | null;
-  initialPhone?: string;
   townships: MandalayTownship[];
 }) {
   const router = useRouter();
   const { t } = useLocale();
   const [form, setForm] = useState<FormState>(
-    initialProperty
-      ? fromProperty(initialProperty, initialPhone)
-      : emptyForm(),
+    initialProperty ? fromProperty(initialProperty) : emptyForm(),
   );
   const [wards, setWards] = useState<MandalayWard[]>([]);
   const [files, setFiles] = useState<File[]>([]);
@@ -293,8 +182,7 @@ export function PropertyForm({
   }, [townshipId]);
 
   const townshipName = useMemo(
-    () =>
-      townships.find((t) => t.id === townshipId)?.name_mm ?? null,
+    () => townships.find((t) => t.id === townshipId)?.name_mm ?? null,
     [townships, townshipId],
   );
 
@@ -311,35 +199,22 @@ export function PropertyForm({
   function buildDraft(): PropertyDraft {
     const price = parseOptionalNumber(form.price_lakhs);
     return {
-      property_code: form.property_code.trim() || null,
       title: form.title.trim() || null,
-      property_type: form.property_type.trim() || null,
-      structure_type: form.structure_type.trim() || null,
+      structure_type: form.structure_type || null,
       price_lakhs: price,
       price_type: price == null ? null : form.price_type || "negotiable",
-      city: form.city.trim() || null,
       township: townshipName,
       ward: wardName,
       township_id: townshipId,
       ward_id: wardId != null && !Number.isNaN(wardId) ? wardId : null,
       offer_type: form.offer_type || null,
+      document_type: form.document_type || null,
+      grant_term: form.grant_term.trim() || null,
       address: form.address.trim() || null,
       land_width: parseOptionalNumber(form.land_width),
       land_length: parseOptionalNumber(form.land_length),
       land_unit: "ft",
-      floors: parseOptionalInt(form.floors),
-      bedrooms: parseOptionalInt(form.bedrooms),
-      master_bedrooms: parseOptionalInt(form.master_bedrooms),
-      bathrooms: parseOptionalInt(form.bathrooms),
-      direction: form.direction.trim() || null,
-      aircon_count: parseOptionalInt(form.aircon_count),
-      has_solar: form.has_solar,
-      solar_panels: form.has_solar
-        ? parseOptionalInt(form.solar_panels)
-        : null,
-      battery_capacity: form.battery_capacity.trim() || null,
-      amenities: splitCsv(form.amenities),
-      deal_type: form.deal_type || null,
+      direction: form.direction || null,
       status: form.status || "available",
       original_text: form.original_text.trim() || null,
     };
@@ -364,13 +239,10 @@ export function PropertyForm({
         const { error: updateError } = await supabase
           .from("properties")
           .update(draft)
-          .eq("id", propertyId)
-          .eq("user_id", user.id);
+          .eq("id", propertyId);
         if (updateError) throw new Error(updateError.message);
 
-        await setPropertyPhone(propertyId, user.id, form.phone);
         await uploadImages(propertyId, user.id, files);
-        // Navigate only — destination RSC fetch is already fresh (dynamic).
         router.push(`/properties/${propertyId}`);
         return;
       }
@@ -382,7 +254,6 @@ export function PropertyForm({
         .single();
       if (insertError) throw new Error(insertError.message);
 
-      await setPropertyPhone(created.id, user.id, form.phone);
       await uploadImages(created.id, user.id, files);
       router.push(`/properties/${created.id}`);
     } catch (err) {
@@ -418,7 +289,7 @@ export function PropertyForm({
 
       <ErrorBanner message={error} />
 
-      <section className="grid gap-4 rounded-xl border border-border bg-card p-5 sm:grid-cols-2">
+      <section className="grid gap-4 rounded-xl border border-border bg-card/95 p-5 sm:grid-cols-2">
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="title">{t("fieldTitle")}</FieldLabel>
           <TextInput
@@ -427,23 +298,7 @@ export function PropertyForm({
             onChange={(e) => update("title", e.target.value)}
           />
         </div>
-        <div>
-          <FieldLabel htmlFor="property_code">{t("fieldPropertyCode")}</FieldLabel>
-          <TextInput
-            id="property_code"
-            value={form.property_code}
-            onChange={(e) => update("property_code", e.target.value)}
-          />
-        </div>
-        <div>
-          <FieldLabel htmlFor="phone">{t("fieldPhone")}</FieldLabel>
-          <TextInput
-            id="phone"
-            value={form.phone}
-            onChange={(e) => update("phone", e.target.value)}
-            placeholder="09..."
-          />
-        </div>
+
         <div>
           <FieldLabel htmlFor="price_lakhs">{t("fieldPriceLakhs")}</FieldLabel>
           <TextInput
@@ -464,6 +319,7 @@ export function PropertyForm({
             <option value="exact">{t("optionExact")}</option>
           </SelectInput>
         </div>
+
         <div>
           <FieldLabel htmlFor="offer_type">{t("fieldOfferType")}</FieldLabel>
           <SelectInput
@@ -477,29 +333,21 @@ export function PropertyForm({
           </SelectInput>
         </div>
         <div>
-          <FieldLabel htmlFor="property_type">{t("fieldPropertyType")}</FieldLabel>
-          <TextInput
-            id="property_type"
-            value={form.property_type}
-            onChange={(e) => update("property_type", e.target.value)}
-          />
-        </div>
-        <div>
           <FieldLabel htmlFor="structure_type">{t("fieldStructureType")}</FieldLabel>
-          <TextInput
+          <SelectInput
             id="structure_type"
             value={form.structure_type}
             onChange={(e) => update("structure_type", e.target.value)}
-          />
+          >
+            <option value="">—</option>
+            {STRUCTURE_TYPE_OPTIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectInput>
         </div>
-        <div>
-          <FieldLabel htmlFor="city">{t("fieldCity")}</FieldLabel>
-          <TextInput
-            id="city"
-            value={form.city}
-            onChange={(e) => update("city", e.target.value)}
-          />
-        </div>
+
         <div>
           <FieldLabel htmlFor="township_id">{t("fieldTownship")}</FieldLabel>
           <SelectInput
@@ -534,6 +382,7 @@ export function PropertyForm({
             ))}
           </SelectInput>
         </div>
+
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="address">{t("fieldAddress")}</FieldLabel>
           <TextArea
@@ -542,6 +391,7 @@ export function PropertyForm({
             onChange={(e) => update("address", e.target.value)}
           />
         </div>
+
         <div>
           <FieldLabel htmlFor="land_width">{t("fieldLandWidth")}</FieldLabel>
           <TextInput
@@ -560,98 +410,47 @@ export function PropertyForm({
             onChange={(e) => update("land_length", e.target.value)}
           />
         </div>
-        <div>
-          <FieldLabel htmlFor="floors">{t("fieldFloors")}</FieldLabel>
-          <TextInput
-            id="floors"
-            inputMode="numeric"
-            value={form.floors}
-            onChange={(e) => update("floors", e.target.value)}
-          />
-        </div>
-        <div>
-          <FieldLabel htmlFor="bedrooms">{t("fieldBedrooms")}</FieldLabel>
-          <TextInput
-            id="bedrooms"
-            inputMode="numeric"
-            value={form.bedrooms}
-            onChange={(e) => update("bedrooms", e.target.value)}
-          />
-        </div>
-        <div>
-          <FieldLabel htmlFor="master_bedrooms">{t("fieldMasterBedrooms")}</FieldLabel>
-          <TextInput
-            id="master_bedrooms"
-            inputMode="numeric"
-            value={form.master_bedrooms}
-            onChange={(e) => update("master_bedrooms", e.target.value)}
-          />
-        </div>
-        <div>
-          <FieldLabel htmlFor="bathrooms">{t("fieldBathrooms")}</FieldLabel>
-          <TextInput
-            id="bathrooms"
-            inputMode="numeric"
-            value={form.bathrooms}
-            onChange={(e) => update("bathrooms", e.target.value)}
-          />
-        </div>
+
         <div>
           <FieldLabel htmlFor="direction">{t("fieldDirection")}</FieldLabel>
-          <TextInput
+          <SelectInput
             id="direction"
             value={form.direction}
             onChange={(e) => update("direction", e.target.value)}
-          />
+          >
+            <option value="">—</option>
+            {PROPERTY_DIRECTIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectInput>
         </div>
         <div>
-          <FieldLabel htmlFor="aircon_count">{t("fieldAirconCount")}</FieldLabel>
-          <TextInput
-            id="aircon_count"
-            inputMode="numeric"
-            value={form.aircon_count}
-            onChange={(e) => update("aircon_count", e.target.value)}
-          />
+          <FieldLabel htmlFor="document_type">{t("fieldDocumentType")}</FieldLabel>
+          <SelectInput
+            id="document_type"
+            value={form.document_type}
+            onChange={(e) => update("document_type", e.target.value)}
+          >
+            <option value="">—</option>
+            {PROPERTY_DOCUMENT_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectInput>
         </div>
-        <div className="flex items-center gap-3 pt-7">
-          <input
-            id="has_solar"
-            type="checkbox"
-            checked={form.has_solar}
-            onChange={(e) => update("has_solar", e.target.checked)}
-            className="size-4 accent-accent"
-          />
-          <label htmlFor="has_solar" className="text-sm font-medium text-navy">
-            {t("fieldHasSolar")}
-          </label>
-        </div>
-        {form.has_solar ? (
-          <div>
-            <FieldLabel htmlFor="solar_panels">{t("fieldSolarPanels")}</FieldLabel>
-            <TextInput
-              id="solar_panels"
-              inputMode="numeric"
-              value={form.solar_panels}
-              onChange={(e) => update("solar_panels", e.target.value)}
-            />
-          </div>
-        ) : null}
-        <div>
-          <FieldLabel htmlFor="battery_capacity">{t("fieldBatteryCapacity")}</FieldLabel>
-          <TextInput
-            id="battery_capacity"
-            value={form.battery_capacity}
-            onChange={(e) => update("battery_capacity", e.target.value)}
-          />
-        </div>
+
         <div className="sm:col-span-2">
-          <FieldLabel htmlFor="amenities">{t("fieldAmenities")}</FieldLabel>
+          <FieldLabel htmlFor="grant_term">{t("fieldGrantTerm")}</FieldLabel>
           <TextInput
-            id="amenities"
-            value={form.amenities}
-            onChange={(e) => update("amenities", e.target.value)}
+            id="grant_term"
+            value={form.grant_term}
+            onChange={(e) => update("grant_term", e.target.value)}
           />
         </div>
+
         <div>
           <FieldLabel htmlFor="status">{t("fieldStatus")}</FieldLabel>
           <SelectInput
@@ -665,19 +464,7 @@ export function PropertyForm({
             <option value="archived">{t("statusArchived")}</option>
           </SelectInput>
         </div>
-        <div>
-          <FieldLabel htmlFor="deal_type">{t("fieldDealType")}</FieldLabel>
-          <SelectInput
-            id="deal_type"
-            value={form.deal_type}
-            onChange={(e) => update("deal_type", e.target.value)}
-          >
-            <option value="">—</option>
-            <option value="direct">{t("optionDirect")}</option>
-            <option value="agent">{t("optionAgent")}</option>
-            <option value="other">{t("optionOther")}</option>
-          </SelectInput>
-        </div>
+
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="original_text">{t("fieldOriginalText")}</FieldLabel>
           <TextArea
@@ -687,6 +474,7 @@ export function PropertyForm({
             className="min-h-32"
           />
         </div>
+
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="photos">{t("fieldPhotos")}</FieldLabel>
           <input

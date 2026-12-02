@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
@@ -73,11 +72,8 @@ export function LoginForm() {
       <Button type="submit" disabled={loading} className="mt-2 w-full">
         {loading ? "Signing in…" : "Sign in"}
       </Button>
-      <p className="text-center text-sm text-muted">
-        No account?{" "}
-        <Link href="/register" className="font-semibold text-accent hover:underline">
-          Create one
-        </Link>
+      <p className="text-center text-xs text-muted">
+        Accounts are created by admins in the phone app.
       </p>
     </form>
   );

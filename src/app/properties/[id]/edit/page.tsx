@@ -15,45 +15,21 @@ async function EditPropertyContent({ id }: { id: string }) {
   const userId = claims?.sub;
   if (!userId) return null;
 
-  const [{ data: property }, { data: townships }, { data: contactRows }] =
-    await Promise.all([
-      supabase
-        .from("properties")
-        .select("*")
-        .eq("id", id)
-        .eq("user_id", userId)
-        .maybeSingle(),
-      supabase
-        .from("mandalay_townships")
-        .select("id, name_mm, name_en")
-        .order("id"),
-      supabase
-        .from("property_contacts")
-        .select("contacts(phones)")
-        .eq("user_id", userId)
-        .eq("property_id", id)
-        .eq("role", "owner"),
-    ]);
+  const [{ data: property }, { data: townships }] = await Promise.all([
+    supabase.from("properties").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("mandalay_townships")
+      .select("id, name_mm, name_en")
+      .order("id"),
+  ]);
 
   if (!property) notFound();
-
-  const phones: string[] = [];
-  for (const row of contactRows ?? []) {
-    const contact = row.contacts as { phones?: unknown } | null;
-    const list = contact?.phones;
-    if (!Array.isArray(list)) continue;
-    for (const phone of list) {
-      const value = phone?.toString().trim();
-      if (value) phones.push(value);
-    }
-  }
 
   return (
     <PropertyForm
       mode="edit"
       propertyId={id}
       initialProperty={property as Property}
-      initialPhone={phones.join(", ")}
       townships={(townships ?? []) as MandalayTownship[]}
     />
   );

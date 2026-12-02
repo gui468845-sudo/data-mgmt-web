@@ -38,8 +38,18 @@ export function AppHeader({ email }: { email?: string | null }) {
       <header className="border-b border-border bg-navy text-white">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-4 py-3">
           <div className="flex items-center gap-6">
-            <Link href="/properties" className="text-lg font-bold tracking-tight">
-              {t("brand")}
+            <Link
+              href="/properties"
+              className="flex items-center gap-2.5 text-lg font-bold tracking-tight"
+            >
+              <img
+                src="/brand/logo.png"
+                alt=""
+                width={36}
+                height={36}
+                className="h-9 w-9 rounded-lg object-cover"
+              />
+              <span>{t("brand")}</span>
             </Link>
             <nav className="flex items-center gap-1 text-sm">
               <Link

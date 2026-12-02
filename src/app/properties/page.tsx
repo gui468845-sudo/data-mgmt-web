@@ -5,10 +5,7 @@ import type { Property, PropertyMedia } from "@/lib/types";
 
 export const instant = false;
 
-async function loadCoverUrls(
-  userId: string,
-  propertyIds: string[],
-) {
+async function loadCoverUrls(propertyIds: string[]) {
   if (propertyIds.length === 0) return {} as Record<string, string>;
 
   const supabase = await createClient();
@@ -17,7 +14,6 @@ async function loadCoverUrls(
     .select(
       "property_id, storage_path, media_type, sort_order, thumbnail_path",
     )
-    .eq("user_id", userId)
     .in("property_id", propertyIds)
     .order("sort_order");
 
@@ -75,38 +71,29 @@ async function loadProperties() {
   const userId = claims?.sub;
   if (!userId) return null;
 
+  // Shared team list — same as mobile (RLS allows all authenticated reads).
   const { data: properties, error } = await supabase
     .from("properties")
     .select("*")
-    .eq("user_id", userId)
+    .order("township_id", { ascending: true, nullsFirst: false })
+    .order("ward", { ascending: true, nullsFirst: false })
     .order("created_at", { ascending: false });
 
   if (error) {
     return {
       error: error.message,
       rows: [] as Property[],
-      userId,
     };
   }
 
   return {
     error: null as string | null,
     rows: (properties ?? []) as Property[],
-    userId,
   };
 }
 
-async function PropertiesWithCovers({
-  userId,
-  rows,
-}: {
-  userId: string;
-  rows: Property[];
-}) {
-  const coverUrls = await loadCoverUrls(
-    userId,
-    rows.map((row) => row.id),
-  );
+async function PropertiesWithCovers({ rows }: { rows: Property[] }) {
+  const coverUrls = await loadCoverUrls(rows.map((row) => row.id));
   return <PropertyList properties={rows} coverUrls={coverUrls} />;
 }
 
@@ -122,12 +109,12 @@ async function PropertiesContent() {
     );
   }
 
-  const { rows, userId } = loaded;
+  const { rows } = loaded;
 
   // Show rows first; signed cover URLs stream in after (often the slowest call).
   return (
     <Suspense fallback={<PropertyList properties={rows} coverUrls={{}} />}>
-      <PropertiesWithCovers userId={userId} rows={rows} />
+      <PropertiesWithCovers rows={rows} />
     </Suspense>
   );
 }

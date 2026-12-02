@@ -19,8 +19,6 @@ export function propertyDisplayTitle(
 ): string {
   const title = property.title?.trim();
   if (title) return title;
-  const code = property.property_code?.trim();
-  if (code) return code;
   return labels?.untitled ?? "Untitled property";
 }
 
@@ -83,16 +81,3 @@ export function parseOptionalInt(value: string): number | null {
   return Math.trunc(n);
 }
 
-export function splitCsv(value: string): string[] {
-  return value
-    .split(",")
-    .map((part) => part.trim())
-    .filter(Boolean);
-}
-
-export function splitPhones(value: string): string[] {
-  return value
-    .split(/[,/|]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-}

@@ -32,6 +32,12 @@ export function PropertyCard({
     archived: t("statusArchived"),
   };
 
+  const land =
+    property.land_width != null && property.land_length != null
+      ? `${property.land_width} × ${property.land_length} ${property.land_unit ?? "ft"}`
+      : null;
+  const offer = offerLabel(property.offer_type, labels);
+
   return (
     <Link
       href={`/properties/${property.id}`}
@@ -60,15 +66,25 @@ export function PropertyCard({
             {statusLabel(property.status, labels)}
           </span>
         </div>
-        <p className="text-sm text-muted">{formatLocation(property)}</p>
-        <div className="flex items-center justify-between gap-2 text-sm">
-          <span className="font-medium text-navy">
-            {formatPriceLakhs(property.price_lakhs, property.price_type, labels)}
-          </span>
-          <span className="text-muted">
-            {offerLabel(property.offer_type, labels)}
-          </span>
+        <p className="text-sm font-medium text-navy">
+          {formatPriceLakhs(property.price_lakhs, property.price_type, labels)}
+        </p>
+        <div className="flex flex-wrap gap-1.5">
+          {offer !== "—" ? (
+            <span className="rounded-full bg-accent/10 px-2 py-0.5 text-xs font-medium text-accent">
+              {offer}
+            </span>
+          ) : null}
+          {land ? (
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-navy-soft">
+              {land}
+            </span>
+          ) : null}
         </div>
+        <p className="text-sm text-muted">{formatLocation(property)}</p>
+        {property.address ? (
+          <p className="line-clamp-1 text-xs text-muted">{property.address}</p>
+        ) : null}
       </div>
     </Link>
   );

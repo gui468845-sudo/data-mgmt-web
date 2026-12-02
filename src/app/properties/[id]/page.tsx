@@ -17,21 +17,14 @@ async function PropertyDetailContent({ id }: { id: string }) {
 
   const [{ data: property }, { data: contactRows }, { data: mediaRows }] =
     await Promise.all([
-      supabase
-        .from("properties")
-        .select("*")
-        .eq("id", id)
-        .eq("user_id", userId)
-        .maybeSingle(),
+      supabase.from("properties").select("*").eq("id", id).maybeSingle(),
       supabase
         .from("property_contacts")
         .select("contacts(phones)")
-        .eq("user_id", userId)
         .eq("property_id", id),
       supabase
         .from("property_media")
         .select("*")
-        .eq("user_id", userId)
         .eq("property_id", id)
         .order("sort_order"),
     ]);

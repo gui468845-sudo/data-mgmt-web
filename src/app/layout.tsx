@@ -14,8 +14,12 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Data Mgmt — Real Estate",
-  description: "Web data management for the Real Estate app",
+  title: "Mann Kanthar — Real Estate",
+  description: "Web data management for Mann Kanthar Real Estate",
+  icons: {
+    icon: "/brand/logo.png",
+    apple: "/brand/logo.png",
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

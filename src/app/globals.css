@@ -1,11 +1,12 @@
 @import "tailwindcss";
 
 :root {
-  --background: #f7f9fc;
-  --foreground: #0b1f3a;
-  --navy: #0b1f3a;
+  --background: #e6ecf5;
+  --foreground: #0b2d6b;
+  --navy: #0b2d6b;
   --navy-soft: #163a5f;
-  --accent: #2f6bff;
+  --accent: #1e63f0;
+  --gold: #d4af37;
   --card: #ffffff;
   --muted: #5b6b7c;
   --border: #d9e2ec;
@@ -18,6 +19,7 @@
   --color-navy: var(--navy);
   --color-navy-soft: var(--navy-soft);
   --color-accent: var(--accent);
+  --color-gold: var(--gold);
   --color-card: var(--card);
   --color-muted: var(--muted);
   --color-border: var(--border);
@@ -27,7 +29,15 @@
 }
 
 body {
-  background: var(--background);
+  background:
+    linear-gradient(
+      180deg,
+      rgba(11, 45, 107, 0.12) 0%,
+      rgba(230, 236, 245, 0.72) 28%,
+      rgba(230, 236, 245, 0.94) 58%,
+      #e6ecf5 100%
+    ),
+    url("/brand/background.png") center / cover no-repeat fixed;
   color: var(--foreground);
   font-family: var(--font-geist-sans), "Noto Sans Myanmar", "Myanmar Text",
     system-ui, sans-serif;
