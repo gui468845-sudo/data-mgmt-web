@@ -15,19 +15,30 @@ async function PropertyDetailContent({ id }: { id: string }) {
   const userId = claims?.sub;
   if (!userId) return null;
 
-  const [{ data: property }, { data: contactRows }, { data: mediaRows }] =
-    await Promise.all([
-      supabase.from("properties").select("*").eq("id", id).maybeSingle(),
-      supabase
-        .from("property_contacts")
-        .select("contacts(phones)")
-        .eq("property_id", id),
-      supabase
-        .from("property_media")
-        .select("*")
-        .eq("property_id", id)
-        .order("sort_order"),
-    ]);
+  const [
+    { data: property },
+    { data: contactRows },
+    { data: mediaRows },
+    { data: favoriteRow },
+  ] = await Promise.all([
+    supabase.from("properties").select("*").eq("id", id).maybeSingle(),
+    supabase
+      .from("property_contacts")
+      .select("contacts(phones)")
+      .eq("property_id", id),
+    supabase
+      .from("property_media")
+      .select("*")
+      .eq("property_id", id)
+      .order("sort_order"),
+    // Mobile detail star: `favorites` row for the current user.
+    supabase
+      .from("favorites")
+      .select("property_id")
+      .eq("user_id", userId)
+      .eq("property_id", id)
+      .maybeSingle(),
+  ]);
 
   if (!property) notFound();
 
@@ -74,6 +85,7 @@ async function PropertyDetailContent({ id }: { id: string }) {
       property={property as Property}
       phones={phones}
       media={mediaWithUrls}
+      isFavorite={Boolean(favoriteRow)}
     />
   );
 }

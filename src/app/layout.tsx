@@ -16,10 +16,10 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Mann Kanthar — Real Estate",
   description: "Web data management for Mann Kanthar Real Estate",
-  icons: {
-    icon: "/brand/logo.png",
-    apple: "/brand/logo.png",
-  },
+  // Browser-tab / URL logo: `src/app/icon.png` + `src/app/apple-icon.png`
+  // (resized from `public/brand/logo.png`, same logo as the Flutter app).
+  // Next.js emits the <link rel="icon"> tags from those files — do not
+  // re-add the default Next.js `src/app/favicon.ico`.
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

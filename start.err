@@ -1,0 +1,27 @@
+npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Error: Your project's URL and Key are required to create a Supabase client!
+
+Check your Supabase project's API settings to find these values
+
+https://supabase.com/dashboard/project/_/settings/api
+    at <unknown> (https://supabase.com/dashboard/project/_/settings/api)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:49:25)
+    at aM (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:6060)
+    at aq (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:6684)
+    at handler (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:7532)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:42328)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:42294)
+    at async t8 (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:38122)
+Error: Your project's URL and Key are required to create a Supabase client!
+
+Check your Supabase project's API settings to find these values
+
+https://supabase.com/dashboard/project/_/settings/api
+    at <unknown> (https://supabase.com/dashboard/project/_/settings/api)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:49:25)
+    at aM (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:6060)
+    at aq (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:6684)
+    at handler (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:53:7532)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:42328)
+    at <unknown> (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:42294)
+    at async t8 (D:\kzw\New folder\data-mgmt-web\.next\server\chunks\[root-of-the-server]__0elcznlsxdz56._.js:8:38122)

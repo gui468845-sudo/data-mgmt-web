@@ -1,6 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { parseOptionalNumber } from "@/lib/format";
@@ -11,9 +18,15 @@ import type {
   PropertyDraft,
 } from "@/lib/types";
 import {
+  DOCUMENT_BASES,
+  DOCUMENT_VARIANTS,
   PROPERTY_DIRECTIONS,
-  PROPERTY_DOCUMENT_TYPES,
+  PROPERTY_TITLE_OPTIONS,
   STRUCTURE_TYPE_OPTIONS,
+  composeDocumentType,
+  decomposeDocumentType,
+  documentVariantPickerEnabled,
+  presetTitleOrNull,
 } from "@/lib/types";
 import {
   BackButton,
@@ -25,6 +38,19 @@ import {
   TextInput,
 } from "@/components/ui";
 import { useLocale } from "@/lib/i18n";
+import {
+  PropertyMediaEditor,
+  type MediaItem,
+} from "@/components/properties/property-media-editor";
+
+/**
+ * Add / Edit property form — same fields, order, options and rules as the
+ * Flutter `PropertyFormScreen`:
+ * title preset (required) → price + price type → offer + structure →
+ * township / ward / address → land + direction + မေးတင် →
+ * document base + variant + grant term → notes → original ad → media.
+ * There is no status field on the form (status changes happen on detail).
+ */
 
 type FormState = {
   title: string;
@@ -38,17 +64,22 @@ type FormState = {
   land_width: string;
   land_length: string;
   direction: string;
-  document_type: string;
+  may_tin: boolean;
+  document_base: string;
+  document_variant: string;
   grant_term: string;
-  status: string;
+  notes: string;
   original_text: string;
 };
+
+const PRICE_TYPES = ["negotiable", "exact", "auction"] as const;
+const OFFER_TYPES = ["sale", "rent", "sale_rent", "pawn"] as const;
 
 function emptyForm(): FormState {
   return {
     title: "",
     price_lakhs: "",
-    price_type: "negotiable",
+    price_type: "",
     offer_type: "",
     structure_type: "",
     township_id: "",
@@ -57,34 +88,56 @@ function emptyForm(): FormState {
     land_width: "",
     land_length: "",
     direction: "",
-    document_type: "",
+    may_tin: false,
+    document_base: "",
+    document_variant: "",
     grant_term: "",
-    status: "available",
+    notes: "",
     original_text: "",
   };
 }
 
 function fromProperty(property: Property): FormState {
+  const decomposed = decomposeDocumentType(property.document_type);
   return {
-    title: property.title ?? "",
+    // Legacy free-text titles hydrate as unset, like mobile.
+    title: presetTitleOrNull(property.title) ?? "",
     price_lakhs: property.price_lakhs?.toString() ?? "",
-    price_type: property.price_type ?? "negotiable",
-    offer_type: property.offer_type ?? "",
+    price_type: (PRICE_TYPES as readonly string[]).includes(
+      property.price_type ?? "",
+    )
+      ? (property.price_type as string)
+      : "",
+    offer_type: (OFFER_TYPES as readonly string[]).includes(
+      property.offer_type ?? "",
+    )
+      ? (property.offer_type as string)
+      : "",
     structure_type: property.structure_type ?? "",
     township_id: property.township_id?.toString() ?? "",
     ward_id: property.ward_id?.toString() ?? "",
     address: property.address ?? "",
     land_width: property.land_width?.toString() ?? "",
     land_length: property.land_length?.toString() ?? "",
-    direction: property.direction ?? "",
-    document_type: property.document_type ?? "",
+    direction: (PROPERTY_DIRECTIONS as readonly string[]).includes(
+      property.direction ?? "",
+    )
+      ? (property.direction as string)
+      : "",
+    may_tin: property.may_tin ?? false,
+    document_base: decomposed?.base ?? "",
+    document_variant: decomposed?.originality ?? "",
     grant_term: property.grant_term ?? "",
-    status: property.status || "available",
+    notes: property.notes ?? "",
     original_text: property.original_text ?? "",
   };
 }
 
-async function uploadImages(propertyId: string, userId: string, files: File[]) {
+async function uploadPendingImages(
+  propertyId: string,
+  userId: string,
+  files: File[],
+) {
   if (files.length === 0) return;
   const supabase = createClient();
 
@@ -101,7 +154,6 @@ async function uploadImages(propertyId: string, userId: string, files: File[]) {
     if (file.size > 10 * 1024 * 1024) {
       throw new Error(`Image ${file.name} exceeds 10 MB limit`);
     }
-
     const ext = file.name.includes(".")
       ? `.${file.name.split(".").pop()}`
       : ".jpg";
@@ -130,15 +182,23 @@ async function uploadImages(propertyId: string, userId: string, files: File[]) {
   }
 }
 
+function SectionHeader({ children }: { children: ReactNode }) {
+  return (
+    <h2 className="text-sm font-bold text-navy sm:col-span-2">{children}</h2>
+  );
+}
+
 export function PropertyForm({
   mode,
   propertyId,
   initialProperty,
+  initialMedia = [],
   townships,
 }: {
   mode: "create" | "edit";
   propertyId?: string;
   initialProperty?: Property | null;
+  initialMedia?: MediaItem[];
   townships: MandalayTownship[];
 }) {
   const router = useRouter();
@@ -147,9 +207,12 @@ export function PropertyForm({
     initialProperty ? fromProperty(initialProperty) : emptyForm(),
   );
   const [wards, setWards] = useState<MandalayWard[]>([]);
-  const [files, setFiles] = useState<File[]>([]);
+  // Create mode only: photos picked now, uploaded after the row is created.
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [pendingPreviews, setPendingPreviews] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const pendingInput = useRef<HTMLInputElement>(null);
 
   const townshipId = form.township_id
     ? Number.parseInt(form.township_id, 10)
@@ -181,14 +244,22 @@ export function PropertyForm({
     };
   }, [townshipId]);
 
+  // Revoke pending preview URLs when they are replaced/removed.
+  useEffect(() => {
+    return () => {
+      for (const url of pendingPreviews) URL.revokeObjectURL(url);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const townshipName = useMemo(
-    () => townships.find((t) => t.id === townshipId)?.name_mm ?? null,
+    () => townships.find((item) => item.id === townshipId)?.name_mm ?? null,
     [townships, townshipId],
   );
 
   const wardId = form.ward_id ? Number.parseInt(form.ward_id, 10) : null;
   const wardName = useMemo(
-    () => wards.find((w) => w.id === wardId)?.name_mm ?? null,
+    () => wards.find((item) => item.id === wardId)?.name_mm ?? null,
     [wards, wardId],
   );
 
@@ -196,26 +267,50 @@ export function PropertyForm({
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
+  function addPendingFiles(files: File[]) {
+    if (files.length === 0) return;
+    setPendingFiles((prev) => [...prev, ...files]);
+    setPendingPreviews((prev) => [
+      ...prev,
+      ...files.map((file) => URL.createObjectURL(file)),
+    ]);
+  }
+
+  function removePendingFile(index: number) {
+    setPendingFiles((prev) => prev.filter((_, i) => i !== index));
+    setPendingPreviews((prev) => {
+      const url = prev[index];
+      if (url) URL.revokeObjectURL(url);
+      return prev.filter((_, i) => i !== index);
+    });
+  }
+
   function buildDraft(): PropertyDraft {
     const price = parseOptionalNumber(form.price_lakhs);
     return {
-      title: form.title.trim() || null,
+      title: form.title || null,
       structure_type: form.structure_type || null,
       price_lakhs: price,
-      price_type: price == null ? null : form.price_type || "negotiable",
+      price_type: price == null ? null : form.price_type || null,
       township: townshipName,
       ward: wardName,
       township_id: townshipId,
       ward_id: wardId != null && !Number.isNaN(wardId) ? wardId : null,
       offer_type: form.offer_type || null,
-      document_type: form.document_type || null,
+      document_type: composeDocumentType(
+        form.document_base,
+        form.document_variant,
+      ),
       grant_term: form.grant_term.trim() || null,
+      notes: form.notes.trim() || null,
       address: form.address.trim() || null,
       land_width: parseOptionalNumber(form.land_width),
       land_length: parseOptionalNumber(form.land_length),
       land_unit: "ft",
       direction: form.direction || null,
-      status: form.status || "available",
+      may_tin: form.may_tin,
+      // No status field on the form: keep the stored status (available on create).
+      status: initialProperty?.status || "available",
       original_text: form.original_text.trim() || null,
     };
   }
@@ -223,8 +318,20 @@ export function PropertyForm({
   async function onSubmit(event: FormEvent) {
     event.preventDefault();
     setError(null);
-    setLoading(true);
 
+    // Same validation as mobile: title preset required, numbers must parse.
+    if (!form.title) {
+      setError(t("chooseTitle"));
+      return;
+    }
+    for (const value of [form.price_lakhs, form.land_width, form.land_length]) {
+      if (value.trim() && parseOptionalNumber(value) == null) {
+        setError(t("invalidNumber"));
+        return;
+      }
+    }
+
+    setLoading(true);
     try {
       const supabase = createClient();
       const {
@@ -241,8 +348,6 @@ export function PropertyForm({
           .update(draft)
           .eq("id", propertyId);
         if (updateError) throw new Error(updateError.message);
-
-        await uploadImages(propertyId, user.id, files);
         router.push(`/properties/${propertyId}`);
         return;
       }
@@ -254,7 +359,7 @@ export function PropertyForm({
         .single();
       if (insertError) throw new Error(insertError.message);
 
-      await uploadImages(created.id, user.id, files);
+      await uploadPendingImages(created.id, user.id, pendingFiles);
       router.push(`/properties/${created.id}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save property");
@@ -263,42 +368,61 @@ export function PropertyForm({
     }
   }
 
+  const priceTypeLabels: Record<string, string> = {
+    negotiable: t("optionNegotiable"),
+    exact: t("optionExact"),
+    auction: t("optionAuction"),
+  };
+  const offerLabels: Record<string, string> = {
+    sale: t("offerSale"),
+    rent: t("offerRent"),
+    sale_rent: t("offerSaleRent"),
+    pawn: t("offerPawn"),
+  };
+  const structureOptions: readonly string[] = (
+    STRUCTURE_TYPE_OPTIONS as readonly string[]
+  ).includes(form.structure_type) || !form.structure_type
+    ? STRUCTURE_TYPE_OPTIONS
+    : [form.structure_type, ...STRUCTURE_TYPE_OPTIONS];
+
   return (
     <form onSubmit={onSubmit} className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="flex gap-3">
-          <BackButton
-            href={
-              mode === "edit" && propertyId
-                ? `/properties/${propertyId}`
-                : "/properties"
-            }
-            label={t("back")}
-          />
-          <div>
-            <h1 className="text-2xl font-bold text-navy">
-              {mode === "edit" ? t("editProperty") : t("newProperty")}
-            </h1>
-            <p className="mt-1 text-sm text-muted">{t("formSubtitle")}</p>
-          </div>
-        </div>
-        <Button type="submit" disabled={loading}>
-          {loading ? t("saving") : t("save")}
-        </Button>
+      <div className="flex items-start gap-3">
+        <BackButton
+          href={
+            mode === "edit" && propertyId
+              ? `/properties/${propertyId}`
+              : "/properties"
+          }
+          label={t("back")}
+        />
+        <h1 className="text-2xl font-bold text-navy">
+          {mode === "edit" ? t("editProperty") : t("newProperty")}
+        </h1>
       </div>
 
       <ErrorBanner message={error} />
 
       <section className="grid gap-4 rounded-xl border border-border bg-card/95 p-5 sm:grid-cols-2">
+        <SectionHeader>{t("fieldTitle")}</SectionHeader>
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="title">{t("fieldTitle")}</FieldLabel>
-          <TextInput
+          <SelectInput
             id="title"
             value={form.title}
             onChange={(e) => update("title", e.target.value)}
-          />
+            required
+          >
+            <option value="">{t("chooseTitle")}</option>
+            {PROPERTY_TITLE_OPTIONS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectInput>
         </div>
 
+        <SectionHeader>{t("fieldPriceLakhs")}</SectionHeader>
         <div>
           <FieldLabel htmlFor="price_lakhs">{t("fieldPriceLakhs")}</FieldLabel>
           <TextInput
@@ -315,11 +439,16 @@ export function PropertyForm({
             value={form.price_type}
             onChange={(e) => update("price_type", e.target.value)}
           >
-            <option value="negotiable">{t("optionNegotiable")}</option>
-            <option value="exact">{t("optionExact")}</option>
+            <option value="">{t("filterAll")}</option>
+            {PRICE_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {priceTypeLabels[value]}
+              </option>
+            ))}
           </SelectInput>
         </div>
 
+        <SectionHeader>{t("labelType")}</SectionHeader>
         <div>
           <FieldLabel htmlFor="offer_type">{t("fieldOfferType")}</FieldLabel>
           <SelectInput
@@ -327,9 +456,12 @@ export function PropertyForm({
             value={form.offer_type}
             onChange={(e) => update("offer_type", e.target.value)}
           >
-            <option value="">—</option>
-            <option value="sale">{t("offerSale")}</option>
-            <option value="rent">{t("offerRent")}</option>
+            <option value="">{t("filterAll")}</option>
+            {OFFER_TYPES.map((value) => (
+              <option key={value} value={value}>
+                {offerLabels[value]}
+              </option>
+            ))}
           </SelectInput>
         </div>
         <div>
@@ -339,8 +471,8 @@ export function PropertyForm({
             value={form.structure_type}
             onChange={(e) => update("structure_type", e.target.value)}
           >
-            <option value="">—</option>
-            {STRUCTURE_TYPE_OPTIONS.map((value) => (
+            <option value="">{t("filterAll")}</option>
+            {structureOptions.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
@@ -348,6 +480,7 @@ export function PropertyForm({
           </SelectInput>
         </div>
 
+        <SectionHeader>{t("labelAddress")}</SectionHeader>
         <div>
           <FieldLabel htmlFor="township_id">{t("fieldTownship")}</FieldLabel>
           <SelectInput
@@ -358,7 +491,7 @@ export function PropertyForm({
               update("ward_id", "");
             }}
           >
-            <option value="">—</option>
+            <option value="">{t("filterAll")}</option>
             {townships.map((township) => (
               <option key={township.id} value={township.id}>
                 {township.name_mm}
@@ -374,7 +507,7 @@ export function PropertyForm({
             onChange={(e) => update("ward_id", e.target.value)}
             disabled={!form.township_id}
           >
-            <option value="">—</option>
+            <option value="">{t("filterAll")}</option>
             {wards.map((ward) => (
               <option key={ward.id} value={ward.id}>
                 {ward.name_mm}
@@ -382,7 +515,6 @@ export function PropertyForm({
             ))}
           </SelectInput>
         </div>
-
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="address">{t("fieldAddress")}</FieldLabel>
           <TextArea
@@ -392,6 +524,7 @@ export function PropertyForm({
           />
         </div>
 
+        <SectionHeader>{t("labelLand")}</SectionHeader>
         <div>
           <FieldLabel htmlFor="land_width">{t("fieldLandWidth")}</FieldLabel>
           <TextInput
@@ -410,7 +543,6 @@ export function PropertyForm({
             onChange={(e) => update("land_length", e.target.value)}
           />
         </div>
-
         <div>
           <FieldLabel htmlFor="direction">{t("fieldDirection")}</FieldLabel>
           <SelectInput
@@ -418,7 +550,7 @@ export function PropertyForm({
             value={form.direction}
             onChange={(e) => update("direction", e.target.value)}
           >
-            <option value="">—</option>
+            <option value="">{t("filterAll")}</option>
             {PROPERTY_DIRECTIONS.map((value) => (
               <option key={value} value={value}>
                 {value}
@@ -426,22 +558,55 @@ export function PropertyForm({
             ))}
           </SelectInput>
         </div>
+        <div className="flex items-end pb-2">
+          <label className="flex items-center gap-2 text-sm text-navy">
+            <input
+              type="checkbox"
+              checked={form.may_tin}
+              onChange={(e) => update("may_tin", e.target.checked)}
+            />
+            {t("mayTin")}
+          </label>
+        </div>
+
+        <SectionHeader>{t("fieldDocumentType")}</SectionHeader>
         <div>
-          <FieldLabel htmlFor="document_type">{t("fieldDocumentType")}</FieldLabel>
+          <FieldLabel htmlFor="document_base">{t("fieldDocumentType")}</FieldLabel>
           <SelectInput
-            id="document_type"
-            value={form.document_type}
-            onChange={(e) => update("document_type", e.target.value)}
+            id="document_base"
+            value={form.document_base}
+            onChange={(e) => {
+              const base = e.target.value;
+              update("document_base", base);
+              if (!documentVariantPickerEnabled(base)) {
+                update("document_variant", "");
+              }
+            }}
           >
-            <option value="">—</option>
-            {PROPERTY_DOCUMENT_TYPES.map((value) => (
+            <option value="">{t("filterAll")}</option>
+            {DOCUMENT_BASES.map((value) => (
               <option key={value} value={value}>
                 {value}
               </option>
             ))}
           </SelectInput>
         </div>
-
+        <div>
+          <FieldLabel htmlFor="document_variant">{t("documentVariant")}</FieldLabel>
+          <SelectInput
+            id="document_variant"
+            value={form.document_variant}
+            onChange={(e) => update("document_variant", e.target.value)}
+            disabled={!documentVariantPickerEnabled(form.document_base)}
+          >
+            <option value="">{t("filterAll")}</option>
+            {DOCUMENT_VARIANTS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </SelectInput>
+        </div>
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="grant_term">{t("fieldGrantTerm")}</FieldLabel>
           <TextInput
@@ -451,61 +616,99 @@ export function PropertyForm({
           />
         </div>
 
-        <div>
-          <FieldLabel htmlFor="status">{t("fieldStatus")}</FieldLabel>
-          <SelectInput
-            id="status"
-            value={form.status}
-            onChange={(e) => update("status", e.target.value)}
-          >
-            <option value="available">{t("statusAvailable")}</option>
-            <option value="sold">{t("statusSold")}</option>
-            <option value="rented">{t("statusRented")}</option>
-            <option value="archived">{t("statusArchived")}</option>
-          </SelectInput>
+        <SectionHeader>{t("fieldNotes")}</SectionHeader>
+        <div className="sm:col-span-2">
+          <FieldLabel htmlFor="notes">{t("fieldNotes")}</FieldLabel>
+          <TextArea
+            id="notes"
+            value={form.notes}
+            onChange={(e) => update("notes", e.target.value)}
+            placeholder={t("fieldNotesHint")}
+            className="min-h-24"
+          />
         </div>
 
+        <SectionHeader>{t("fieldOriginalText")}</SectionHeader>
         <div className="sm:col-span-2">
           <FieldLabel htmlFor="original_text">{t("fieldOriginalText")}</FieldLabel>
           <TextArea
             id="original_text"
             value={form.original_text}
             onChange={(e) => update("original_text", e.target.value)}
-            className="min-h-32"
+            placeholder={t("fieldOriginalAdHint")}
+            className="min-h-40"
           />
         </div>
 
+        <SectionHeader>{t("media")}</SectionHeader>
         <div className="sm:col-span-2">
-          <FieldLabel htmlFor="photos">{t("fieldPhotos")}</FieldLabel>
-          <input
-            id="photos"
-            type="file"
-            accept="image/*"
-            multiple
-            onChange={(e) => setFiles(Array.from(e.target.files ?? []))}
-            className="block w-full text-sm text-muted file:mr-3 file:rounded-md file:border-0 file:bg-accent/10 file:px-3 file:py-2 file:text-sm file:font-semibold file:text-accent"
-          />
-          {files.length > 0 ? (
-            <p className="mt-2 text-xs text-muted">
-              {t("filesSelected", { count: files.length })}
-            </p>
-          ) : null}
+          {mode === "edit" && propertyId ? (
+            <PropertyMediaEditor
+              propertyId={propertyId}
+              initialMedia={initialMedia}
+            />
+          ) : (
+            <div className="space-y-3">
+              <input
+                ref={pendingInput}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  addPendingFiles(Array.from(e.target.files ?? []));
+                  e.target.value = "";
+                }}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => pendingInput.current?.click()}
+              >
+                {t("addPhotos")}
+              </Button>
+              {pendingFiles.length > 0 ? (
+                <>
+                  <p className="text-sm text-navy">
+                    {t("imagesCount", { count: pendingFiles.length })}
+                  </p>
+                  <div className="flex gap-2 overflow-x-auto pb-1">
+                    {pendingPreviews.map((url, index) => (
+                      <span
+                        key={url}
+                        className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl"
+                      >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img
+                          src={url}
+                          alt=""
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label="Remove"
+                          onClick={() => removePendingFile(index)}
+                          className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-black/60 text-sm text-white"
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                </>
+              ) : null}
+            </div>
+          )}
         </div>
       </section>
 
-      <div className="flex justify-end gap-3">
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={() => router.back()}
-          disabled={loading}
-        >
-          {t("cancel")}
-        </Button>
-        <Button type="submit" disabled={loading}>
-          {loading ? t("saving") : t("save")}
-        </Button>
-      </div>
+      <Button type="submit" disabled={loading} className="w-full">
+        {loading
+          ? t("saving")
+          : mode === "edit"
+            ? t("saveChanges")
+            : t("createProperty")}
+      </Button>
     </form>
   );
 }

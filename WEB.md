@@ -99,6 +99,18 @@ Use them like the phone app:
 - **App header** — small logo next to the brand name
 - **Site chrome** — soft background image under page content (same photo)
 
+### Browser URL logo (favicon) — now use the logo
+
+The small icon in the browser tab / address bar must be the brand logo, **not** the default Next.js/React icon:
+
+1. Delete the default `src/app/favicon.ico` (leaving it in place keeps the default URL logo).
+2. Add resized copies of `public/brand/logo.png` (1800×1800) as the Next.js icon file conventions:
+   - `src/app/icon.png` (512×512) — browser tab / URL logo
+   - `src/app/apple-icon.png` (180×180) — Apple touch icon
+3. Do **not** also set `metadata.icons` in `src/app/layout.tsx` — Next.js emits the `<link rel="icon">` tags from `icon.png` / `apple-icon.png` automatically.
+
+Verify after `npm run build` + `npm run start`: `/icon.png` and `/apple-icon.png` return `200`, `/favicon.ico` returns `404`, and the browser tab shows the Mann Kanthar logo.
+
 Brand colors (match Flutter `AppColors`):
 
 - Navy `#0B2D6B`
@@ -210,6 +222,32 @@ await supabase.from('mandalay_townships').select('id, name_mm, name_en').order('
 await supabase.from('mandalay_wards').select('id, township_id, name_mm').eq('township_id', townshipId)
 ```
 
+### Property detail — like mobile (`/properties/:id`)
+
+Match the Flutter `PropertyDetailScreen` — do **not** split the detail into separate Location / Building sections:
+
+- **Media gallery first** — main photo + thumbnail strip, `index / total` counter (signed URLs as above).
+- **One single summary card**:
+  - Title with the sale/rent type beside it in the same heading: `title · အရောင်း`
+  - Sold/Rented badge next to the title **only** when `status` is `sold` or `rented`
+  - Price in large blue type, with the price type after it: `1500 သိန်း · ညှိနှိုင်း` (hide the whole price block when there is no price)
+  - One row per field, **empty rows hidden**: township, ward, address, structure, land (`width × length ft`, only when both are set), direction, document type, grant term, notes
+  - Direction shows the may-tin flag: `direction · မေးတင်` when `may_tin` is true (just `မေးတင်` when there is no direction)
+- **Phone card** (separate, only when phones exist): numbers from `contacts` + `property_contacts`, joined with `, `
+- **Original ad card**: show `originalAdBodyForDisplay(original_text)` — the stored text with poster role-only lines (`ပိုင်ရှင်`, `အကျိုးဆောင်`, `Owner: …`, `Agent - …`) removed for display. The **Copy** button copies the **full stored** `original_text` and shows a ✓ Copied state for 2 seconds.
+- **Actions (same as mobile)**:
+  - `Mark as sold out` — one tap, no confirm, only while `available`; afterwards show a `Marked as …` banner with **Undo** (back to `available`)
+  - `Mark as rented` / `Mark as available` / `Archive` — ask with a confirm dialog first; a status change never deletes the record
+  - Share — Web Share API with the mobile one-line share text (township, ward, address, land, document, price + price type, notes — **never** `original_text`), falling back to copying that text + page URL
+  - Favorite ★ — toggles the current user's `favorites` row (`upsert` / `delete` by `user_id` + `property_id`)
+  - Edit → `/properties/:id/edit`; Delete — confirm, remove storage files (`storage_path`, `thumbnail_path`) first, then delete the row
+
+Status update (shared by all status actions):
+
+```js
+await supabase.from('properties').update({ status }).eq('id', propertyId)
+```
+
 ---
 
 ## Step 7 — Insert data (new property)
@@ -227,9 +265,9 @@ const { data, error } = await supabase
     user_id: user.id,
     title,
     price_lakhs,
-    price_type,      // 'negotiable' | 'exact'
-    offer_type,      // 'sale' | 'rent'
-    structure_type,  // 'RC' | 'brick' | 'wood' | 'steel' | 'other'
+    price_type,      // 'negotiable' | 'exact' | 'auction', only when price set
+    offer_type,      // 'sale' | 'rent' | 'sale_rent' | 'pawn'
+    structure_type,  // 'RC' | 'Steel Structure' | 'နံကပ်' | 'ပျဉ်ထောင်' | 'ကျောက်ပြားကာ' | 'ထရံ' | 'မြေကွက်'
     township,        // Myanmar name from dropdown
     ward,
     township_id,
@@ -239,8 +277,10 @@ const { data, error } = await supabase
     land_length,
     land_unit: 'ft',
     direction,
-    document_type,
+    may_tin,
+    document_type,   // composed from base + variant dropdowns (see below)
     grant_term,
+    notes,
     status: 'available',
     original_text,
   })
@@ -248,17 +288,18 @@ const { data, error } = await supabase
   .single()
 ```
 
-Suggested form fields (same as the phone app):
+Form fields — **exactly like the mobile Add Property form** (`PropertyFormScreen`), in this order:
 
-- Title
-- Price (lakhs), price type, sale/rent, structure type
-- Township, ward, address
-- Land width / length, direction
-- Document type, grant term
-- Status, original ad text
-- Photos
+1. **Title** — dropdown of the fixed presets only (`အရှေ့မြို့သစ်`, `အနောက်မြို့သစ်`, `ကျွဲဆည်ကန်`, `မဟာမြိုင်`, `ရဲမွန်တောင်`, `စက်မှု/သင်ပန်းကုန်း`, `ဧကကွက်`, `မြို့ထဲ/နန်းရှေ့`, `ဟိုတယ်/တည်းခိုခန်း+အငှား`, `ကွန်ဒို/တိုက်ခန်း+အငှား`). **Required**; free-text titles are not accepted. On edit, a legacy free-text title hydrates as unset.
+2. **Price** — price (lakhs, optional, must be a valid number) + price type dropdown (`All` / `negotiable` / `exact` / `auction`); price type is saved only when a price is set.
+3. **Type** — offer type (`All` / `sale` / `rent` / `sale_rent` / `pawn`) + structure type (`All` / `RC`, `Steel Structure`, `နံကပ်`, `ပျဉ်ထောင်`, `ကျောက်ပြားကာ`, `ထရံ`, `မြေကွက်` — these exact stored strings).
+4. **Address** — township dropdown, ward dropdown (disabled until a township is picked, reset when township changes), address.
+5. **Land** — land width / length, direction dropdown + `မေးတင်` (`may_tin`) checkbox beside it.
+6. **Document** — two dropdowns like mobile: base (`ဂရံ`, `ဂရံ + စလစ်`, `စလစ်`, `ပုံစံ (၇)`, `အခြားနည်း`, `ရွာမြေ`) + variant (`မူရင်း` / `မိတ္တူ` / `အပေါ်ခြမ်း` / `အောက်ခြမ်း`, disabled without a base), composed into the stored `document_type` (`စလစ်` → `စလစ်မူရင်း`, `ဂရံ + စလစ်` fixed, `ဂရံ` + variant → `ဂရံ` / `ဂရံ (မိတ္တူ)` / `ဂရံ (အပေါ်ခြမ်း)` / `ဂရံ (အောက်ခြမ်း)`, other bases + `မိတ္တူ` → `<base> (မိတ္တူ)`) + grant term.
+7. **Notes** (`notes`, with hint) and **original ad text** (`original_text`, tall field with hint).
+8. **Media** — create: pick photos, preview them with remove (×) buttons and a count, upload after the row is created. Edit: the media editor below.
 
-Do **not** collect dropped columns (`property_code`, `property_type`, `city`, floors/beds/baths, solar, amenities, `deal_type`, phone on the create form).
+There is **no status field** on the form (new rows are `available`; edits keep the stored status — change status from the detail page), and no dropped columns (`property_code`, `property_type`, `city`, floors/beds/baths, solar, amenities, `deal_type`, phone on the create form). Save button text: `Create property` / `Save changes`.
 
 ### Save photos
 
@@ -280,6 +321,48 @@ await supabase.from('property_media').insert({
 ```
 
 Then open the new row: `/properties/{id}`.
+
+---
+
+## Step 7b — Update data (edit property, like mobile)
+
+Create the edit page `/properties/:id/edit`. It reuses the **same form** as `/properties/new` (`mode: "edit"`), exactly like the Flutter app reuses `PropertyFormScreen` for add and edit.
+
+1. **Load + prefill** — fetch the row by id (same `select('*').eq('id', propertyId).single()` as the detail page) and hydrate every field from it, including `notes` and the `may_tin` checkbox next to direction. Township/ward dropdowns preselect `township_id` / `ward_id` and reload wards for that township.
+2. **Save = update by id** (never insert a new row, never change `user_id`):
+
+```js
+const { error } = await supabase
+  .from('properties')
+  .update({
+    title,
+    price_lakhs,
+    price_type,      // 'negotiable' | 'exact' | 'auction'
+    offer_type,      // 'sale' | 'rent' | 'sale_rent' | 'pawn'
+    structure_type,
+    township,        // Myanmar name from dropdown
+    ward,
+    township_id,
+    ward_id,
+    address,
+    land_width,
+    land_length,
+    land_unit: 'ft',
+    direction,
+    may_tin,         // boolean, မေးတင် checkbox beside direction
+    document_type,
+    grant_term,
+    notes,
+    status,          // 'available' | 'sold' | 'rented' | 'archived'
+    original_text,
+  })
+  .eq('id', propertyId)
+```
+
+3. **Media editor (edit only)** — like Flutter `PropertyMediaEditor`: existing photos/videos listed with thumbnail, file name and size (MB); **Add photos** / **Add videos** upload immediately (images ≤ 10 MB, videos ≤ 100 MB, into `images/` or `videos/` folders, `sort_order` after the current maximum); **Delete** asks for confirmation then removes the storage files + row; reorder with ↑ / ↓ buttons (web equivalent of drag-reorder) writing `sort_order` 0…n. New photos on the create form are appended the same way, with `sort_order` continuing after the current maximum.
+4. **After save** go back to the detail page (`/properties/{id}`) and refresh it, so the list, detail, and phone app all show the updated row. Quick status-only changes (sold / rented / available / archived) do **not** need this form — use the detail-page actions in Step 6.
+
+Do **not** collect dropped columns on the edit form either (`property_code`, `property_type`, `city`, floors/beds/baths, solar, amenities, `deal_type`, phone).
 
 ---
 
@@ -305,10 +388,13 @@ npm run dev
 ```
 
 1. Open the local URL from the terminal
-2. Confirm login shows logo + Golden Pagoda background
+2. Confirm login shows logo + Golden Pagoda background, and the browser tab (URL) icon is the Mann Kanthar logo — not the default Next.js icon
 3. Sign in with the **same email/password** as the Android app
 4. Add a property and save
 5. You should see it on the list and on the phone app after refresh
+6. Open a property: detail must match mobile — one summary card (title · sale/rent, price · price type, empty rows hidden, မေးတင် direction, notes), phone card, original ad with poster role lines hidden and a working Copy button
+7. On the detail page, test Mark as sold (one tap + Undo), Mark as rented / available / Archive (confirm dialog), Favorite ★, and Share
+8. Edit the property at `/properties/:id/edit`, save, and confirm the detail page and the phone app both show the update (plus any new photos appended)
 
 ---
 

@@ -24,6 +24,7 @@ async function loadCoverUrls(propertyIds: string[]) {
 
   const byProperty = new Map<string, typeof mediaRows>();
   for (const row of mediaRows) {
+    if (!row.property_id) continue;
     const list = byProperty.get(row.property_id) ?? [];
     list.push(row);
     byProperty.set(row.property_id, list);
