@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import {
-  buildPropertyShareText,
   directionDetailText,
   formatPriceAmount,
   offerLabel,
@@ -16,11 +15,10 @@ import {
 } from "@/lib/format";
 import { useLocale } from "@/lib/i18n";
 import type { Property, PropertyMedia } from "@/lib/types";
+import { toUserErrorMessage } from "@/lib/user-error";
 import { BackButton, Button, ConfirmDialog, ErrorBanner } from "@/components/ui";
 
 type MediaItem = PropertyMedia & { url?: string | null };
-
-type StatusAction = "sold" | "rented" | "available" | "archived";
 
 /** One label/value row inside the summary card; empty values are hidden. */
 function InfoRow({
@@ -48,31 +46,20 @@ function MediaPlaceholder({ label }: { label: string }) {
 }
 
 export function PropertyDetailView({
-  property: initialProperty,
+  property,
   phones,
   media,
-  isFavorite: initialFavorite = false,
 }: {
   property: Property;
   phones: string[];
   media: MediaItem[];
-  isFavorite?: boolean;
 }) {
   const router = useRouter();
   const { t } = useLocale();
-  const [property, setProperty] = useState(initialProperty);
-  const [isFavorite, setIsFavorite] = useState(initialFavorite);
   const [error, setError] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  // Status changes other than one-tap "sold" ask first (mobile behaviour).
-  const [pendingStatus, setPendingStatus] = useState<StatusAction | null>(null);
-  const [statusBusy, setStatusBusy] = useState(false);
-  // Snackbar equivalent: "Marked as Sold" + Undo after one-tap sold.
-  const [notice, setNotice] = useState<{ text: string; undo?: boolean } | null>(
-    null,
-  );
   const [copied, setCopied] = useState(false);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -117,84 +104,6 @@ export function PropertyDetailView({
     ? originalAdBodyForDisplay(property.original_text)
     : null;
 
-  async function updateStatus(status: StatusAction, { undo = false } = {}) {
-    setStatusBusy(true);
-    setError(null);
-    try {
-      const supabase = createClient();
-      const { error: updateError } = await supabase
-        .from("properties")
-        .update({ status })
-        .eq("id", property.id);
-      if (updateError) throw new Error(updateError.message);
-      setProperty((prev) => ({ ...prev, status }));
-      setNotice({
-        text: t("markedAs", { status: statusLabel(status, labels) }),
-        // Only the one-tap sold action offers Undo, like the mobile snackbar.
-        undo: status === "sold" && !undo,
-      });
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update status");
-    } finally {
-      setStatusBusy(false);
-      setPendingStatus(null);
-    }
-  }
-
-  async function toggleFavorite() {
-    setError(null);
-    try {
-      const supabase = createClient();
-      const {
-        data: { user },
-      } = await supabase.auth.getUser();
-      if (!user) throw new Error("Not signed in");
-      if (isFavorite) {
-        const { error: favError } = await supabase
-          .from("favorites")
-          .delete()
-          .eq("user_id", user.id)
-          .eq("property_id", property.id);
-        if (favError) throw new Error(favError.message);
-      } else {
-        const { error: favError } = await supabase
-          .from("favorites")
-          .upsert({ user_id: user.id, property_id: property.id });
-        if (favError) throw new Error(favError.message);
-      }
-      setIsFavorite((prev) => !prev);
-      router.refresh();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update favorite");
-    }
-  }
-
-  async function onShare() {
-    const text = buildPropertyShareText(property);
-    const url = window.location.href;
-    try {
-      if (navigator.share) {
-        await navigator.share({
-          title: propertyDisplayTitle(property, labels),
-          text: text || undefined,
-          url,
-        });
-        return;
-      }
-      throw new Error("Web Share unavailable");
-    } catch (err) {
-      if (err instanceof Error && err.name === "AbortError") return;
-      // Fallback (desktop browsers): copy the same mobile share text + URL.
-      try {
-        await navigator.clipboard.writeText([text, url].filter(Boolean).join("\n"));
-        setNotice({ text: t("copied") });
-      } catch {
-        setError(err instanceof Error ? err.message : "Failed to share");
-      }
-    }
-  }
-
   async function onCopyOriginal() {
     if (!property.original_text) return;
     // Copy the full stored text, even though role lines are hidden on screen.
@@ -230,64 +139,17 @@ export function PropertyDetailView({
 
       router.push("/properties");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete");
+      setError(toUserErrorMessage(err, t, "errDeleteProperty"));
       setDeleting(false);
       setConfirmDelete(false);
     }
   }
-
-  const pendingConfirm = pendingStatus
-    ? {
-      sold: {
-        title: t("confirmMarkSoldTitle"),
-        message: t("confirmMarkSoldMessage"),
-        confirm: t("markAsSold"),
-      },
-      rented: {
-        title: t("confirmMarkRentedTitle"),
-        message: t("confirmMarkRentedMessage"),
-        confirm: t("markAsRented"),
-      },
-      available: {
-        title: t("confirmMarkAvailableTitle"),
-        message: t("confirmMarkAvailableMessage"),
-        confirm: t("markAsAvailable"),
-      },
-      archived: {
-        title: t("confirmArchiveTitle"),
-        message: t("confirmArchiveMessage"),
-        confirm: t("archive"),
-      },
-    }[pendingStatus]
-    : null;
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center gap-2">
         <BackButton href="/properties" label={t("backToProperties")} />
         <span className="mr-auto" />
-        {property.status === "available" ? (
-          <Button
-            type="button"
-            variant="secondary"
-            disabled={statusBusy}
-            onClick={() => void updateStatus("sold")}
-          >
-            {t("markAsSold")}
-          </Button>
-        ) : null}
-        <Button type="button" variant="secondary" onClick={() => void onShare()}>
-          {t("share")}
-        </Button>
-        <Button
-          type="button"
-          variant="secondary"
-          aria-pressed={isFavorite}
-          onClick={() => void toggleFavorite()}
-        >
-          <span className={isFavorite ? "text-amber-500" : undefined}>★</span>{" "}
-          {t("favorite")}
-        </Button>
         <Link href={`/properties/${property.id}/edit`}>
           <Button type="button" variant="secondary">
             {t("edit")}
@@ -303,50 +165,7 @@ export function PropertyDetailView({
         </Button>
       </div>
 
-      <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={statusBusy}
-          onClick={() => setPendingStatus("rented")}
-        >
-          {t("markAsRented")}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={statusBusy}
-          onClick={() => setPendingStatus("available")}
-        >
-          {t("markAsAvailable")}
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={statusBusy}
-          onClick={() => setPendingStatus("archived")}
-        >
-          {t("archive")}
-        </Button>
-      </div>
-
-      <ErrorBanner message={error} />
-
-      {notice ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg bg-navy px-4 py-2.5 text-sm text-white">
-          <span>{notice.text}</span>
-          {notice.undo ? (
-            <button
-              type="button"
-              className="font-semibold text-amber-300 hover:underline"
-              disabled={statusBusy}
-              onClick={() => void updateStatus("available", { undo: true })}
-            >
-              {t("undo")}
-            </button>
-          ) : null}
-        </div>
-      ) : null}
+      <ErrorBanner message={error} title={error ? t("errorTitle") : null} />
 
       {media.length > 0 ? (
         <div className="overflow-hidden rounded-2xl border border-border/80 bg-card shadow-[0_1px_2px_rgba(11,31,58,0.04)]">
@@ -490,19 +309,6 @@ export function PropertyDetailView({
           </p>
         </section>
       ) : null}
-
-      <ConfirmDialog
-        open={pendingStatus != null && pendingConfirm != null}
-        title={pendingConfirm?.title ?? ""}
-        message={pendingConfirm?.message ?? ""}
-        confirmLabel={pendingConfirm?.confirm ?? t("confirm")}
-        cancelLabel={t("cancel")}
-        busy={statusBusy}
-        onConfirm={() => {
-          if (pendingStatus) void updateStatus(pendingStatus);
-        }}
-        onCancel={() => setPendingStatus(null)}
-      />
 
       <ConfirmDialog
         open={confirmDelete}

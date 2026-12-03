@@ -3,10 +3,13 @@
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
 import { createClient } from "@/lib/supabase/client";
+import { useLocale } from "@/lib/i18n";
+import { toUserErrorMessage } from "@/lib/user-error";
 import { Button, ErrorBanner, FieldLabel, TextInput } from "@/components/ui";
 
 export function LoginForm() {
   const router = useRouter();
+  const { t } = useLocale();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -18,34 +21,39 @@ export function LoginForm() {
 
     const trimmedEmail = email.trim();
     if (!trimmedEmail.includes("@")) {
-      setError("Enter a valid email.");
+      setError(t("errInvalidEmail"));
       return;
     }
     if (password.length < 8) {
-      setError("Password must be at least 8 characters.");
+      setError(t("errPasswordTooShort"));
       return;
     }
 
     setLoading(true);
-    const supabase = createClient();
-    const { error: signInError } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password,
-    });
-    setLoading(false);
-
-    if (signInError) {
-      setError(signInError.message);
-      return;
+    try {
+      const supabase = createClient();
+      const { error: signInError } = await supabase.auth.signInWithPassword({
+        email: trimmedEmail,
+        password,
+      });
+      if (signInError) {
+        setError(
+          toUserErrorMessage(signInError, t, "errInvalidCredentials"),
+        );
+        return;
+      }
+      router.replace("/properties");
+      router.refresh();
+    } catch (err) {
+      setError(toUserErrorMessage(err, t, "errNetwork"));
+    } finally {
+      setLoading(false);
     }
-
-    router.replace("/properties");
-    router.refresh();
   }
 
   return (
     <form onSubmit={onSubmit} className="flex w-full flex-col gap-4">
-      <ErrorBanner message={error} />
+      <ErrorBanner message={error} title={error ? t("errorTitle") : null} />
       <div>
         <FieldLabel htmlFor="email">Email</FieldLabel>
         <TextInput

@@ -175,11 +175,23 @@ export function ConfirmDialog({
   );
 }
 
-export function ErrorBanner({ message }: { message: string | null }) {
+export function ErrorBanner({
+  message,
+  title,
+}: {
+  message: string | null;
+  title?: string | null;
+}) {
   if (!message) return null;
   return (
-    <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-danger">
-      {message}
+    <div
+      role="alert"
+      className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-danger"
+    >
+      {title ? (
+        <p className="mb-0.5 font-semibold text-danger">{title}</p>
+      ) : null}
+      <p className="leading-relaxed">{message}</p>
     </div>
   );
 }

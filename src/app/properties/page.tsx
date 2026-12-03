@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { PropertyList } from "@/components/properties/property-list";
+import { UserErrorBanner } from "@/components/user-error-banner";
 import { createClient, getAuthClaims } from "@/lib/supabase/server";
 import type { Property, PropertyMedia } from "@/lib/types";
 
@@ -104,9 +105,7 @@ async function PropertiesContent() {
 
   if (loaded.error) {
     return (
-      <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-danger">
-        Failed to load properties: {loaded.error}
-      </div>
+      <UserErrorBanner error={loaded.error} fallbackKey="errLoadProperties" />
     );
   }
 

@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useLocale } from "@/lib/i18n";
 import type { PropertyMedia } from "@/lib/types";
+import { toUserErrorMessage } from "@/lib/user-error";
 import { Button, ConfirmDialog, ErrorBanner } from "@/components/ui";
 
 export type MediaItem = PropertyMedia & { url?: string | null };
@@ -96,7 +97,7 @@ export function PropertyMediaEditor({
       }
       setItems((prev) => [...prev, ...added]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Upload failed");
+      setError(toUserErrorMessage(err, t, "errUploadMedia"));
     } finally {
       setUploading(false);
     }
@@ -119,7 +120,7 @@ export function PropertyMediaEditor({
       if (deleteError) throw new Error(deleteError.message);
       setItems((prev) => prev.filter((m) => m.id !== item.id));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete media");
+      setError(toUserErrorMessage(err, t, "errDeleteMedia"));
     } finally {
       setPendingDelete(null);
     }
@@ -140,7 +141,7 @@ export function PropertyMediaEditor({
           .eq("id", next[i].id);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to reorder media");
+      setError(toUserErrorMessage(err, t, "errReorderMedia"));
     }
   }
 
@@ -191,7 +192,7 @@ export function PropertyMediaEditor({
       {uploading ? (
         <p className="text-sm text-muted">{t("uploadingMedia")}</p>
       ) : null}
-      <ErrorBanner message={error} />
+      <ErrorBanner message={error} title={error ? t("errorTitle") : null} />
 
       {items.length === 0 ? (
         <p className="text-sm text-muted">{t("noMediaYet")}</p>

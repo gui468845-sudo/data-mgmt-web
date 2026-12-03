@@ -38,6 +38,7 @@ import {
   TextInput,
 } from "@/components/ui";
 import { useLocale } from "@/lib/i18n";
+import { toUserErrorMessage } from "@/lib/user-error";
 import {
   PropertyMediaEditor,
   type MediaItem,
@@ -233,7 +234,7 @@ export function PropertyForm({
         .order("name_mm");
       if (cancelled) return;
       if (wardsError) {
-        setError(wardsError.message);
+        setError(toUserErrorMessage(wardsError, t, "errLoadWards"));
         return;
       }
       setWards((data ?? []) as MandalayWard[]);
@@ -242,7 +243,7 @@ export function PropertyForm({
     return () => {
       cancelled = true;
     };
-  }, [townshipId]);
+  }, [townshipId, t]);
 
   // Revoke pending preview URLs when they are replaced/removed.
   useEffect(() => {
@@ -362,7 +363,7 @@ export function PropertyForm({
       await uploadPendingImages(created.id, user.id, pendingFiles);
       router.push(`/properties/${created.id}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to save property");
+      setError(toUserErrorMessage(err, t, "errSaveProperty"));
     } finally {
       setLoading(false);
     }
@@ -401,7 +402,7 @@ export function PropertyForm({
         </h1>
       </div>
 
-      <ErrorBanner message={error} />
+      <ErrorBanner message={error} title={error ? t("errorTitle") : null} />
 
       <section className="grid gap-4 rounded-xl border border-border bg-card/95 p-5 sm:grid-cols-2">
         <SectionHeader>{t("fieldTitle")}</SectionHeader>
